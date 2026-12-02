@@ -1,6 +1,8 @@
 """Trans-polar cross sections: point selection, along-track distance and gridding.
 
-Kept separate from plotting so the numbers can be used (and tested) without matplotlib.
+A section runs from a start point up its meridian to the North Pole and down the opposite (or another)
+meridian. These functions do the numerical work behind the section plots in :mod:`raia.plotting` and
+can be used without matplotlib.
 """
 from __future__ import annotations
 
@@ -15,19 +17,39 @@ from .geo import geodesic_distance_km, lon_within, wrap_lon
 
 
 def antipodal_lon(lon: float) -> float:
+    """Return the longitude of the meridian opposite ``lon``.
+
+    Args:
+        lon (float): Longitude in degrees.
+
+    Returns:
+        float: ``lon + 180`` wrapped into [-180, 180).
+    """
     return float(wrap_lon(lon + 180.0))
 
 
 @dataclass
 class Section:
-    data: pd.DataFrame      # selected rows plus 'dist_km' (along-track) and 'leg' ('start'/'end')
+    """Points along a trans-polar section, as returned by :func:`extract_section`.
+
+    Attributes:
+        data (pd.DataFrame): The selected rows plus two columns: ``dist_km`` (along-track distance from
+            the start point in km) and ``leg`` ("start" for the start meridian, "end" for the other one).
+        start_lat (float): Latitude of the start point in degrees north.
+        start_lon (float): Longitude of the start meridian in degrees east.
+        end_lon (float): Longitude of the end meridian in degrees east.
+        pole_km (float): Along-track distance of the North Pole from the start point, in km.
+    """
+
+    data: pd.DataFrame
     start_lat: float
     start_lon: float
     end_lon: float
-    pole_km: float          # along-track position of the North Pole
+    pole_km: float
 
     @property
     def start_label(self) -> str:
+        """str: The start point formatted for axis labels, e.g. "70°N, 140°W"."""
         ns = "N" if self.start_lat >= 0 else "S"
         ew = "E" if self.start_lon >= 0 else "W"
         return f"{abs(self.start_lat):g}°{ns}, {abs(self.start_lon):g}°{ew}"
@@ -36,14 +58,33 @@ class Section:
 def extract_section(df: pd.DataFrame, start_lat: float = 70.0, start_lon: float = -140.0,
                     end_lon: Optional[float] = None, tol: float = 0.5,
                     cols: Columns = DEFAULT_COLUMNS) -> Section:
-    """Select points within ``tol`` degrees of the start meridian and of ``end_lon`` and give
-    each a signed along-track distance (km) from (start_lat, start_lon) through the pole.
+    """Select the points along a section through the North Pole and compute their along-track distance.
 
-    ``end_lon`` defaults to the meridian opposite ``start_lon``. Distances on the start leg are
-    pole_km - d(pole, point) (negative south of the start point); on the end leg they are
-    pole_km + d(pole, point). The original measured straight distance from the start point,
-    which folded points south of the start back onto positive distances.
-    Longitude matching is dateline-safe.
+    Points within ``tol`` degrees of longitude of the start meridian form the "start" leg, and points
+    within ``tol`` of ``end_lon`` form the "end" leg. Longitudes are compared by angular difference, so
+    sections across the dateline work.
+
+    Distance is measured along the track start point → North Pole → end meridian:
+
+    * start leg: ``pole_km - d``, where d is the geodesic distance of the point from the pole. Points
+      south of the start point get negative distances;
+    * end leg: ``pole_km + d``.
+
+    Args:
+        df (pd.DataFrame): Data with latitude, longitude and depth columns.
+        start_lat (float): Latitude of the start point in degrees north. Defaults to 70.
+        start_lon (float): Longitude of the start meridian in degrees east. Defaults to -140.
+        end_lon (float, optional): Longitude of the end meridian. Defaults to the meridian opposite
+            ``start_lon``.
+        tol (float): Half-width of each leg in degrees of longitude. Defaults to 0.5.
+        cols (Columns): Column names of ``df``. Defaults to :data:`raia.DEFAULT_COLUMNS`.
+
+    Returns:
+        Section: The selected points with ``dist_km`` and ``leg`` columns, and the section geometry.
+
+    Raises:
+        KeyError: If a required column is missing.
+        ValueError: If the two meridians are within ``2 * tol`` of each other, so the legs would overlap.
     """
     require_columns(df, [cols.lat, cols.lon, cols.depth])
     end_lon = antipodal_lon(start_lon) if end_lon is None else float(wrap_lon(end_lon))
@@ -65,8 +106,20 @@ def extract_section(df: pd.DataFrame, start_lat: float = 70.0, start_lon: float 
 
 
 def nan_gaussian_filter(z: np.ndarray, sigma: float) -> np.ndarray:
-    """Gaussian smoothing that ignores NaNs (normalised convolution) and keeps NaN cells NaN.
-    Plain ``gaussian_filter`` spreads every NaN over its neighbourhood."""
+    """Smooth a 2-D field with a Gaussian filter, ignoring NaN cells.
+
+    Uses normalised convolution: the field with NaNs set to zero and the mask of valid cells are
+    smoothed separately and then divided, so every smoothed value is a weighted mean of valid
+    neighbours only. Cells that were NaN stay NaN.
+
+    Args:
+        z (np.ndarray): Field to smooth.
+        sigma (float): Standard deviation of the Gaussian kernel in grid cells. 0 or less returns ``z``
+            unchanged.
+
+    Returns:
+        np.ndarray: Smoothed field with the same shape as ``z``.
+    """
     from scipy.ndimage import gaussian_filter
     if sigma <= 0:
         return z
@@ -81,18 +134,54 @@ def nan_gaussian_filter(z: np.ndarray, sigma: float) -> np.ndarray:
 
 @dataclass
 class GriddedSection:
-    x: np.ndarray                      # along-track grid (km)
-    z: np.ndarray                      # depth grid (m)
-    fields: Dict[str, np.ndarray]      # column -> (len(z), len(x)) array
+    """Section values on a regular distance-depth grid, as returned by :func:`grid_section`.
+
+    Attributes:
+        x (np.ndarray): Along-track grid positions in km.
+        z (np.ndarray): Depth grid positions in m.
+        fields (Dict[str, np.ndarray]): For each value column, an array of shape (len(z), len(x)).
+    """
+
+    x: np.ndarray
+    z: np.ndarray
+    fields: Dict[str, np.ndarray]
 
 
 def grid_section(section: Section, value_cols: Sequence[str], depth_bin_size: float = 10.0,
                  dist_bin_size: float = 2.2, max_depth: float = 850.0, scale: float = 1.0,
                  smooth_sigma: float = 1.0, method: str = "linear",
                  cols: Columns = DEFAULT_COLUMNS) -> GriddedSection:
-    """Average ``value_cols`` in (distance, depth) bins, interpolate onto a regular grid with
-    ``scipy.interpolate.griddata`` and smooth (NaN-aware). ``scale`` multiplies the values
-    (100 turns fractions into %)."""
+    """Turn scattered section points into smooth fields on a regular distance-depth grid.
+
+    1. Points are grouped into bins of ``dist_bin_size`` km × ``depth_bin_size`` m and each value
+       column is averaged within each bin.
+    2. The bin means (multiplied by ``scale``) are interpolated onto a regular grid from the first to
+       the last distance bin and from 0 m to ``max_depth`` with ``scipy.interpolate.griddata``. If the
+       chosen method fails (e.g. all points lie on one line), nearest-neighbour interpolation is used.
+    3. Each field is smoothed with :func:`nan_gaussian_filter`.
+
+    Grid cells outside the area covered by data are NaN.
+
+    Args:
+        section (Section): Output of :func:`extract_section`.
+        value_cols (Sequence[str]): Columns to grid, e.g. cluster-probability columns.
+        depth_bin_size (float): Bin and grid spacing in depth, in m. Defaults to 10.
+        dist_bin_size (float): Bin and grid spacing along the track, in km. Defaults to 2.2.
+        max_depth (float): Deepest grid level in m. Defaults to 850.
+        scale (float): Factor applied to the values, e.g. 100 to turn fractions into percentages.
+            Defaults to 1.
+        smooth_sigma (float): Smoothing width in grid cells; 0 disables smoothing. Defaults to 1.
+        method (str): ``griddata`` interpolation method: "linear", "nearest" or "cubic". Defaults to "linear".
+        cols (Columns): Column names of the section data. Defaults to :data:`raia.DEFAULT_COLUMNS`.
+
+    Returns:
+        GriddedSection: The grid coordinates and one field per value column. Columns with fewer than
+        three valid bins give an all-NaN field.
+
+    Raises:
+        KeyError: If a value column is missing.
+        ValueError: If the section contains no points.
+    """
     from scipy.interpolate import griddata
     d = section.data
     require_columns(d, list(value_cols))
