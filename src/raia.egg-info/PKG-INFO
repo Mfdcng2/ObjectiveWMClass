@@ -1,0 +1,45 @@
+Metadata-Version: 2.4
+Name: raia
+Version: 0.1.0
+Summary: Spatial sampling, Gaussian-mixture ensembles and diagnostics for ocean profile data
+Author: Francisca Gomes
+License-Expression: MIT
+Project-URL: Homepage, https://github.com/Mfdcng2/ObjectiveWMClass
+Project-URL: Repository, https://github.com/Mfdcng2/ObjectiveWMClass
+Keywords: oceanography,water masses,gaussian mixture model,clustering,arctic
+Classifier: Programming Language :: Python :: 3
+Classifier: Operating System :: OS Independent
+Classifier: Intended Audience :: Science/Research
+Classifier: Topic :: Scientific/Engineering :: Atmospheric Science
+Requires-Python: >=3.9
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Requires-Dist: numpy>=1.22
+Requires-Dist: pandas>=1.5
+Requires-Dist: scipy>=1.9
+Requires-Dist: scikit-learn>=1.1
+Requires-Dist: joblib>=1.2
+Requires-Dist: pyproj>=3.4
+Provides-Extra: ocean
+Requires-Dist: gsw>=3.6; extra == "ocean"
+Provides-Extra: plot
+Requires-Dist: matplotlib>=3.6; extra == "plot"
+Provides-Extra: maps
+Requires-Dist: matplotlib>=3.6; extra == "maps"
+Requires-Dist: cartopy>=0.21; extra == "maps"
+Provides-Extra: interactive
+Requires-Dist: plotly>=5; extra == "interactive"
+Provides-Extra: all
+Requires-Dist: gsw>=3.6; extra == "all"
+Requires-Dist: matplotlib>=3.6; extra == "all"
+Requires-Dist: cartopy>=0.21; extra == "all"
+Requires-Dist: plotly>=5; extra == "all"
+Requires-Dist: pyarrow; extra == "all"
+Provides-Extra: dev
+Requires-Dist: pytest>=7; extra == "dev"
+Requires-Dist: gsw>=3.6; extra == "dev"
+Requires-Dist: matplotlib>=3.6; extra == "dev"
+Dynamic: license-file
+
+# RAIA (Robust Assignment and Identification of wAtermasses)
+Objective machine learning-based water mass classification based on 40 years of observations in the Arctic Ocean. An ensemble of 100 Gaussian Mixture Models (GMMs) was applied to Absolute Salinity, Conservative Temperature and Potential Vorticity measurements to classify these data points into distinct water mass clusters.
