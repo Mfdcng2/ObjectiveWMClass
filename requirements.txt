@@ -8,3 +8,7 @@ gsw
 tqdm
 scikit-learn
 seaborn
+pyproj
+scipy
+jolib
+random
